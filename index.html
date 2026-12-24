@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>EA 工程兼容助手</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#142e45;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:815px;margin:auto;padding:5vh 22px}header{display:flex;justify-content:space-between;align-items:center}
+strong{display:flex;align-items:center;gap:10px}i{background:#163956;border-radius:9px;padding:3px 10px;color:white;font-style:normal}
+small{color:#146c60}h1{font-size:clamp(25px,5vw,38px);margin:32px 0 0}p{margin:6px 0 16px;color:#475e71}
+section{background:white;padding:24px;margin:23px 0;border-radius:16px;border:1px solid #d5dfe9}
+#drop{text-align:center;display:block;border:dashed 2px #92b4c6;border-radius:12px;padding:27px 8px;background:#f6fbff}
+#drop.over{background:#daf6ee}button,a{display:inline-block;background:#126658;color:white;border:none;border-radius:8px;font:inherit;font-weight:600;text-decoration:none;padding:10px 22px;cursor:pointer}
+button:hover,a:hover{background:#10473f}button:focus-visible,a:focus-visible{outline:4px solid #e29b32}
+h2{font-size:20px;margin:0 0 8px}#result{overflow-wrap:anywhere;border-top:4px solid #168476}
+details{border-top:1px solid #d2e0e9;padding:14px 0}summary{cursor:pointer;font-weight:600}
+code{color:#165f75}footer{font-size:13px;color:#576f80;margin-top:30px}[hidden]{display:none}
+</style>
+<main>
+<header><strong><i>EA</i>工程兼容助手</strong><small>本地运行 · 无需联网</small></header>
+<h1>旧版 EA 打不开工程？</h1>
+<p>先检查文件头，再根据结果选择打开方式。文件始终留在这台电脑上。</p>
+<section id="drop">
+<h2>拖入一个工程文件</h2>
+<p>支持 .eap、.eapx、.qea 和 .qeax</p>
+<input id="file" type="file" hidden>
+<button id="pick">选择本地文件</button>
+</section>
+<section id="result" hidden aria-live="polite">
+<small id="name"></small><h2 id="kind"></h2><p id="hint"></p>
+<a id="save" hidden>另存一份 .eap 副本</a>
+</section>
+<details open><summary>EA 12 怎样开启 Jet 4.0？</summary>
+<p>在“工具 → 选项 → 常规”勾选“使用 Jet 4.0”（Use Jet 4.0）。保存工作并完全退出 EA，重新启动后按 Ctrl+O 打开本地 .eap 副本。</p></details>
+<details><summary>同学电脑仍然打不开怎么办？</summary>
+<p>先解压到可写目录，确认文件传输完整。请能打开工程的一方从 EA 导出带图形信息的 XMI，再用目标版本导入一个全新的空包。逐张检查中文、连线和布局。</p></details>
+<details><summary>这个检查能判断什么？</summary>
+<p>只读取开头 64 字节。无法验证完整性、模型内容、授权或密码。Jet 文件也可能是别的数据库。副本保持原字节，不会把 SQLite 或 Jet 4 数据转换成 Jet 3。</p></details>
+<footer>社区开源工具 · 1.0.0 · 与 Sparx Systems 无隶属关系</footer>
+</main>
+<script id="engine">
+function inspect(bytes, name, size) {
+  const matches = (s, at=0) => Array.from(s).every((c,i)=>bytes[at+i]===c.charCodeAt(0))
+  if (!size) return ['空文件','请重新复制原文件。']
+  if (matches('PK\x03\x04') || matches('Rar!') || matches('7z\xbc\xaf\x27\x1c'))
+    return ['压缩包','请先完整解压，再选择里面的工程。']
+  if (matches('SQLite format 3\0'))
+    return ['SQLite 数据库','若这是 QEA 或 QEAX 工程，请用支持该格式的 EA 打开后导出 XMI。直接改成 .eap 无法转换格式。']
+  if (matches('\0\x01\0\0Standard Jet DB\0') && bytes.length>=24) {
+    const v = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(20,true)
+    if (size<4096) return ['文件过短','看起来像 Jet 文件头，但文件过小。请核对原始文件大小。']
+    if (v===1) {
+      const copy = /\.eapx$/i.test(name)
+      return ['Jet 4.0 文件头', (copy?'先下载同内容的 .eap 副本。':'请保留原文件并在副本上操作。')+
+      '在 EA 12 中启用 Jet 4.0 并重启，再打开 .eap。文件头不能保证工程完整。',copy]
+    }
+    if (v===0) return ['Jet 3.x 文件头','如果这是旧版 EA 工程，请先备份，再用原版本打开。遇到中文乱码时请原作者导出 XMI。']
+  }
+  return ['未识别的文件头','请确认已解压且选择了工程文件。请勿强行改名或覆盖原件。']
+}
+</script>
+<script>
+const el=id=>document.getElementById(id)
+const file=el('file'), drop=el('drop'), save=el('save')
+let request=0, url
+async function show(f){
+  const id=++request
+  if(url) URL.revokeObjectURL(url)
+  save.hidden=true
+  save.removeAttribute('href')
+  el('result').hidden=false
+  el('name').textContent=f?f.name+' · '+f.size.toLocaleString('zh-CN')+' 字节':''
+  el('kind').textContent=f?'正在检查…':'请一次选择一个文件'
+  el('hint').textContent=''
+  if(!f) return
+  try{
+    const bytes=new Uint8Array(await f.slice(0,64).arrayBuffer())
+    if(id!==request)return
+    const [kind,hint,copy]=inspect(bytes,f.name,f.size)
+    el('kind').textContent=kind
+    el('hint').textContent=hint
+    if(copy){
+      url=URL.createObjectURL(f)
+      save.href=url
+      save.download=f.name.slice(0,-5)+'_副本.eap'
+      save.hidden=false
+    }
+  }catch{
+    if(id===request)el('kind').textContent='无法读取，请重新选择本地文件'
+  }
+}
+el('pick').onclick=()=>file.click()
+file.onchange=()=>{if(file.files[0])show(file.files[0]);file.value=''}
+document.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')})
+document.addEventListener('dragleave',()=>drop.classList.remove('over'))
+document.addEventListener('drop',e=>{
+  e.preventDefault()
+  drop.classList.remove('over')
+  show(e.dataTransfer.files.length===1?e.dataTransfer.files[0]:null)
+})
+</script>
+</html>

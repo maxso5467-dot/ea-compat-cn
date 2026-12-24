@@ -1,0 +1,25 @@
+# 工程、个人文档、安装介质与凭据留在本机
+*.eap
+*.eapx
+*.qea
+*.qeax
+*.mdb
+*.ldb
+*.xml
+*.xmi
+*.doc*
+*.pdf
+*.png
+*.jpg
+*.rar
+*.zip
+*.7z
+*.msi
+*.exe
+*.dll
+*.key
+*.txt
+.env*
+node_modules/
+dist/
+export/
